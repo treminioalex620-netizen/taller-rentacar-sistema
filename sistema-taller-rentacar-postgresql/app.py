@@ -7,6 +7,7 @@ import zipfile
 from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from flask import Flask, flash, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -22,6 +23,7 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", BASE_DIR))
 EXPORT_DIR = DATA_DIR / "registros"
 INVOICE_DIR = DATA_DIR / "facturas_archivos"
 USING_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+BUSINESS_TIMEZONE = ZoneInfo(os.environ.get("BUSINESS_TIMEZONE", "America/El_Salvador"))
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "cambie-esta-clave-antes-de-produccion")
@@ -426,11 +428,16 @@ def parse_date(value: str, fallback: date | None = None) -> date:
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except (TypeError, ValueError):
-        return fallback or date.today()
+        return fallback or business_today()
+
+
+def business_today() -> date:
+    """Operational date in El Salvador, independent of Render's UTC server clock."""
+    return datetime.now(BUSINESS_TIMEZONE).date()
 
 
 def selected_range():
-    end = parse_date(request.values.get("end"), date.today())
+    end = parse_date(request.values.get("end"), business_today())
     start = parse_date(request.values.get("start"), end - timedelta(days=14))
     if start > end:
         start, end = end, start
@@ -484,7 +491,7 @@ def audit(module: str, action: str, detail: str):
 def refresh_vehicle_availability():
     """Updates vehicle availability from active reservations and their return dates."""
     connection = db()
-    today = date.today().isoformat()
+    today = business_today().isoformat()
     vehicles = connection.execute("SELECT id, status FROM vehicles WHERE active = 1 AND branch_id=? AND status IN ('disponible', 'reservado', 'rentado')", (current_branch_id(),)).fetchall()
     changed = False
     for vehicle in vehicles:
@@ -508,7 +515,7 @@ def vehicle_is_unavailable(vehicle_id: int | None, exclude_reservation_id: int |
     if not vehicle_id:
         return False
     query = "SELECT 1 FROM vehicle_reservations WHERE vehicle_id = ? AND branch_id=? AND status = 'activa' AND COALESCE(end_date, reservation_date) > ?"
-    params = [vehicle_id, current_branch_id(), date.today().isoformat()]
+    params = [vehicle_id, current_branch_id(), business_today().isoformat()]
     if exclude_reservation_id:
         query += " AND id != ?"
         params.append(exclude_reservation_id)
@@ -554,14 +561,14 @@ def switch_branch(branch_id):
 @login_required
 def dashboard():
     refresh_vehicle_availability()
-    today = date.today().isoformat()
+    today = business_today().isoformat()
     return_tomorrow = db().execute("""
         SELECT vehicle_reservations.*, vehicles.plate, vehicles.brand, vehicles.model
         FROM vehicle_reservations
         LEFT JOIN vehicles ON vehicles.id = vehicle_reservations.vehicle_id
         WHERE vehicle_reservations.status = 'activa' AND vehicle_reservations.end_date = ? AND vehicle_reservations.branch_id=?
         ORDER BY vehicle_reservations.end_date, vehicle_reservations.id
-    """, ((date.today() + timedelta(days=1)).isoformat(), current_branch_id())).fetchall()
+    """, ((business_today() + timedelta(days=1)).isoformat(), current_branch_id())).fetchall()
     day_is_closed = is_closed(today)
     totals = db().execute("""
         SELECT category, COALESCE(SUM(amount), 0) total FROM incomes
