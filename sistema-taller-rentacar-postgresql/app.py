@@ -463,7 +463,7 @@ def inject_branch_context():
     if not session.get("user_id"):
         return {}
     branches = db().execute("SELECT * FROM branches WHERE active=1 ORDER BY name").fetchall()
-    return {"branches": branches, "current_branch_id": current_branch_id(), "current_branch_name": next((branch["name"] for branch in branches if branch["id"] == current_branch_id()), "Sucursal"), "is_secondary_branch": is_secondary_branch()}
+    return {"branches": branches, "current_branch_id": current_branch_id(), "current_branch_name": next((branch["name"] for branch in branches if branch["id"] == current_branch_id()), "Sucursal"), "is_secondary_branch": is_secondary_branch(), "business_date": business_today().isoformat()}
 
 
 def commission_for_period(start: str, end: str) -> float:
