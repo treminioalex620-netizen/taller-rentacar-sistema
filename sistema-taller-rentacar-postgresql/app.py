@@ -386,11 +386,14 @@ def init_db():
         ):
             connection.execute(statement)
     connection.execute("UPDATE vehicle_reservations SET rental_state = CASE WHEN total_amount > 0 AND remaining <= 0 THEN 'rentado' ELSE 'reservado' END WHERE rental_state IS NULL OR rental_state NOT IN ('reservado', 'rentado')")
-    principal = connection.execute("SELECT id FROM branches WHERE name = ?", ("Sucursal principal",)).fetchone()
+    # Rename the two existing branches without touching their IDs or records.
+    connection.execute("UPDATE branches SET name = ? WHERE name = ?", ("TALLER 2", "Sucursal principal"))
+    connection.execute("UPDATE branches SET name = ? WHERE name = ?", ("TALLER 1", "Sucursal 2"))
+    principal = connection.execute("SELECT id FROM branches WHERE name = ?", ("TALLER 2",)).fetchone()
     if not principal:
-        connection.execute("INSERT INTO branches (name) VALUES (?)", ("Sucursal principal",))
-        principal = connection.execute("SELECT id FROM branches WHERE name = ?", ("Sucursal principal",)).fetchone()
-    connection.execute("INSERT INTO branches (name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM branches WHERE name = ?)", ("Sucursal 2", "Sucursal 2"))
+        connection.execute("INSERT INTO branches (name) VALUES (?)", ("TALLER 2",))
+        principal = connection.execute("SELECT id FROM branches WHERE name = ?", ("TALLER 2",)).fetchone()
+    connection.execute("INSERT INTO branches (name) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM branches WHERE name = ?)", ("TALLER 1", "TALLER 1"))
     principal_id = principal["id"]
     for table in ("users", "incomes", "invoices", "expenses", "day_closures", "clients", "vehicles", "vehicle_reservations", "reservation_folders", "invoice_folders", "report_folders", "employees", "audit_logs", "payroll_payments"):
         connection.execute(f"UPDATE {table} SET branch_id = ? WHERE branch_id IS NULL", (principal_id,))
@@ -450,7 +453,7 @@ def current_branch_id() -> int:
 
 
 def is_secondary_branch() -> bool:
-    """Sucursal 2 operates as a workshop-only branch with credit invoices."""
+    """TALLER 1 operates as a workshop-only branch with credit invoices."""
     return current_branch_id() == 2
 
 
@@ -593,7 +596,7 @@ def new_income():
     if request.method == "POST":
         category = request.form.get("category")
         if is_secondary_branch() and category != "taller":
-            flash("La Sucursal 2 opera solo con trabajos de taller; no registra rentas ni lavados.", "warning")
+            flash("TALLER 1 opera solo con trabajos de taller; no registra rentas ni lavados.", "warning")
             return render_template("income_form.html", record=None)
         description = request.form.get("description", "").strip()
         observations = request.form.get("observations", "").strip()
@@ -636,7 +639,7 @@ def edit_income(income_id):
     if request.method == "POST":
         category, description = request.form.get("category"), request.form.get("description", "").strip()
         if is_secondary_branch() and category != "taller":
-            flash("La Sucursal 2 opera solo con trabajos de taller.", "warning")
+            flash("TALLER 1 opera solo con trabajos de taller.", "warning")
             return render_template("income_form.html", record=record)
         new_date = parse_date(request.form.get("income_date")).isoformat()
         rental_start = request.form.get("rental_start", "").strip() or None
@@ -745,7 +748,7 @@ def delete_client(client_id):
 @admin_required
 def vehicles():
     if is_secondary_branch():
-        flash("El módulo de vehículos y Rentacar pertenece únicamente a la Sucursal principal.", "warning")
+        flash("El módulo de vehículos y Rentacar pertenece únicamente a TALLER 2.", "warning")
         return redirect(url_for("dashboard"))
     if request.method == "POST":
         plate, brand, model = request.form.get("plate", "").strip().upper(), request.form.get("brand", "").strip(), request.form.get("model", "").strip()
@@ -824,7 +827,7 @@ def delete_vehicle(vehicle_id):
 @login_required
 def reservations():
     if is_secondary_branch():
-        flash("La Sucursal 2 no maneja reservas ni rentas de vehículos.", "warning")
+        flash("TALLER 1 no maneja reservas ni rentas de vehículos.", "warning")
         return redirect(url_for("dashboard"))
     connection = db()
     refresh_vehicle_availability()
@@ -1107,7 +1110,7 @@ def download_invoice_folder(folder_id):
 @admin_required
 def commissions():
     if is_secondary_branch():
-        flash("La Sucursal 2 no utiliza comisiones.", "warning")
+        flash("TALLER 1 no utiliza comisiones.", "warning")
         return redirect(url_for("dashboard"))
     start, end = selected_range()
     connection = db()
